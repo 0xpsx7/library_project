@@ -1,0 +1,56 @@
+# 1. Open OrbStack and open Terminal in the folder containing this file.
+# 2. Run `docker compose up -d --build --wait`.
+# 3. Open http://localhost:8080 and register with MEMB2026 (member) or LIBR2026 (librarian).
+# 4. Open http://localhost:8081 for phpMyAdmin. Use the DB_USER and DB_PASSWORD below.
+# 5. Run `docker compose down` to stop. The database volume keeps your accounts.
+name: cn5006-library
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM php:8.4-apache
+        RUN docker-php-ext-install pdo_mysql
+        RUN printf '%s\n' '<FilesMatch "^(library[.]sql|compose[.]yaml)$">' '    Require all denied' '</FilesMatch>' > /etc/apache2/conf-enabled/library.conf
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - .:/var/www/html:ro
+    environment:
+      DB_HOST: db
+      DB_USER: library
+      DB_PASSWORD: ${DB_PASSWORD:-library_demo}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:11.4
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MARIADB_DATABASE: municipal_library
+      MARIADB_USER: library
+      MARIADB_PASSWORD: ${DB_PASSWORD:-library_demo}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - library_data:/var/lib/mysql
+      - ./database/library.sql:/docker-entrypoint-initdb.d/01-library.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  phpmyadmin:
+    image: phpmyadmin:5.2-apache
+    environment:
+      PMA_HOST: db
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  library_data:
